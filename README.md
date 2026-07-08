@@ -1,48 +1,131 @@
 # DC OpsInsight（智维数据中心运行大屏）
 
-`DC OpsInsight` 是一个面向数据中心运行监控场景的公开数据可视化大屏项目。项目将基于 `data` 目录中的采集数据完成时间戳解析、指标清洗、统计汇总、MySQL 入库和前端可视化展示，最终形成适合 NOC / 运维值班 / 教学演示使用的数据中心运行监控大屏。
+`DC OpsInsight` 是一个面向数据中心运行监控场景的数据可视化大屏项目。项目基于 `data` 目录中的真实采集数据，完成时间戳解析、数据清洗、MySQL 入库、指标汇总、健康评分、阈值告警和 NOC 风格前端展示。
 
-## 项目定位
+## 技术架构
 
-- 英文名：DC OpsInsight
-- 中文名：智维数据中心运行大屏
-- 项目类型：数据中心运行监控与可视化大屏
-- 数据来源：本仓库 `data` 目录下的 `.dat` 采集文件
-- 开源协议：MIT License
+- 后端：Python、FastAPI、SQLAlchemy、Pydantic、Pandas
+- 数据库：MySQL 8，开发环境也支持 SQLite 作为自动化测试替身
+- 前端：Vue 3、TypeScript、Vite、ECharts
+- 测试：pytest、httpx、Vitest、Playwright
+- 日志：structlog，输出控制台与 `logs/backend.log`
+- 质量：ruff、black、mypy、eslint、prettier、pre-commit
 
-## 数据概览
+## 目录结构
 
-当前数据文件位于 `data` 目录：
+```text
+backend/app/
+  api/          FastAPI 路由
+  analytics/    指标汇总、健康评分、告警生成
+  core/         配置与日志
+  db/           SQLAlchemy 模型与 Alembic 迁移
+  ingestion/    数据读取、时间戳解析、入库脚本
+frontend/src/
+  api/          前端 API 客户端
+  components/   面板、统计卡、图表容器
+  views/        数据中心大屏页面
+  styles/       大屏样式
+tests/          前后端测试与 Playwright 验收
+data/           原始数据集
+```
+
+## 数据说明
 
 | 文件 | 表/用途 | 说明 |
 | --- | --- | --- |
-| `host_detail.dat` | 主机维表 | 服务器基础信息，包括主机 ID、主机名、负责人、型号、机房和机柜 |
-| `mod_detail.dat` | 指标字典表 | 指标编码、类型、中文说明、单位和分类标签 |
-| `disk_tsar.dat` | 磁盘采集明细 | 磁盘类监控指标采集记录 |
-| `pref_tsar.dat` | 性能采集明细 | CPU、内存、网络、负载、进程等性能指标采集记录 |
-| `readme.md` | 数据说明 | 原始数据集说明文档 |
+| `host_detail.dat` | `host_detail` | 服务器基础信息，包括主机 ID、主机名、负责人、型号、机房和机柜 |
+| `mod_detail.dat` | `mod_detail` | 指标编码、类型、中文说明、单位和分类标签 |
+| `disk_tsar.dat` | `tsar_detail` | 磁盘类监控指标采集记录 |
+| `pref_tsar.dat` | `tsar_detail` | CPU、内存、网络、负载、进程等性能指标采集记录 |
 
-数据文件使用 Tab 分隔，采集明细中的 `ts` 字段为毫秒级时间戳。后续数据处理会将其解析为标准时间字段，并按照主机、机房、指标类型、指标标签和时间窗口进行分析汇总。
+数据文件使用 Tab 分隔，采集明细中的 `ts` 字段为毫秒级时间戳。导入过程会解析为北京时间，并生成 `metric_hourly_summary` 与 `metric_daily_summary`。
 
-## 规划功能
+## 环境要求
 
-- 数据解析：读取 `.dat` 文件，完成字段校验、类型转换和毫秒时间戳解析。
-- 数据入库：将主机维表、指标字典和采集明细写入 MySQL。
-- 指标汇总：按小时、天、主机、机房、指标类型等维度生成统计结果。
-- 可视化大屏：展示资源概览、机房分布、主机排行、趋势曲线、磁盘 TOP、健康度和告警流。
-- 工程质量：采用模块化结构，配套测试系统、日志系统和代码质量检查，避免单文件堆叠式开发。
+- Python 3.11+，本项目开发机使用 `D:/A` 下的 Anaconda Python
+- Node.js 20+
+- MySQL 8
+- Docker Desktop，可选，用于启动隔离 MySQL
 
-## 开发规范
+## 启动步骤
 
-后续开发应遵循模块化设计：
+1. 安装依赖：
 
-- `ingestion`：数据读取、清洗、校验、时间戳解析。
-- `database`：MySQL 表结构、连接管理、迁移脚本、批量写入。
-- `analytics`：指标聚合、排行、健康评分、告警规则。
-- `api`：面向前端的数据接口。
-- `dashboard`：前端大屏页面、图表组件和交互状态。
-- `tests`：单元测试、接口测试、数据处理测试和端到端测试。
-- `ops`：日志、配置、部署、质量检查和自动化脚本。
+```powershell
+D:\A\Scripts\pip.exe install -r backend\requirements.txt
+cd frontend
+npm.cmd install
+```
+
+2. 准备配置：
+
+```powershell
+Copy-Item .env.example .env
+```
+
+按需修改 `.env` 中的 `DATABASE_URL`。Docker Compose 默认使用 `127.0.0.1:3307`，避免和本机 MySQL `3306` 冲突。
+
+3. 启动 MySQL：
+
+```powershell
+docker compose up -d mysql
+```
+
+也可以使用本机 MySQL，只需确保已创建 `dc_ops_insight` 数据库。
+
+4. 导入数据：
+
+```powershell
+cd backend
+$env:PYTHONPATH="."
+D:\A\python.exe -m app.ingestion.cli ingest
+```
+
+5. 启动服务：
+
+```powershell
+D:\A\python.exe -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000
+cd frontend
+npm.cmd run dev -- --host 127.0.0.1 --port 5173
+```
+
+浏览器访问：
+
+```text
+http://127.0.0.1:5173
+```
+
+## 测试方法
+
+```powershell
+cd backend
+$env:PYTHONPATH="."
+D:\A\python.exe -m pytest
+
+cd ..\frontend
+npm.cmd run test
+npm.cmd run test:e2e
+```
+
+## 代码质量
+
+```powershell
+cd backend
+D:\A\python.exe -m ruff check app tests
+D:\A\python.exe -m black app tests
+D:\A\python.exe -m mypy app
+
+cd ..\frontend
+npm.cmd run lint
+npm.cmd run format
+```
+
+## 常见问题
+
+- `npm` 在 PowerShell 中被执行策略拦截：使用 `npm.cmd`。
+- Docker MySQL 端口冲突：修改 `docker-compose.yml` 中的 `3307:3306`。
+- 本机 MySQL 连接失败：检查 `.env` 的 `DATABASE_URL`、数据库名、用户名和密码。
+- 页面图表为空：先确认 `/api/health` 与 `/api/dashboard` 正常返回，再重新执行数据导入。
 
 ## 许可证
 
